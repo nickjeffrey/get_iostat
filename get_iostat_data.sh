@@ -9,6 +9,7 @@
 # 2026-01-20    njeffrey        add optional gnuplot visualization 
 # 2026-02-18    njeffrey        convert iostat disk data to CSV format for easy graphing and visualization
 # 2026-02-18    njeffrey        add "top" and "ps -ef" output
+# 2026-06-29    njeffrey        add lsblk output
 
 
 # USAGE
@@ -62,6 +63,8 @@ find /tmp/iostat -type f -mtime +7   -name 'top.[0-9]*.txt'           -execdir r
 find /tmp/iostat -type f -mtime +7   -name 'ps.[0-9]*.txt'            -execdir rm -- '{}' \;
 find /tmp/iostat -type f -mtime +365 -name 'iostat.cpu.summary*.csv'  -execdir rm -- '{}' \;  #keep monthly summary files for a year
 find /tmp/iostat -type f -mtime +365 -name 'iostat.disk.summary*.csv' -execdir rm -- '{}' \;  #keep monthly summary files for a year
+find /tmp/iostat -type f -mtime +30 -name 'lsblk.*'                   -execdir rm -- '{}' \;  #only captures once daily, so keep for 30 days
+
 
 
 #capture iostat data
@@ -96,6 +99,13 @@ echo $MINUTE | grep -E "01|11|21|31|41|51" && test -f /usr/bin/nmon && /usr/bin/
 # capture filesystem usage hourly
 if [[ "$MINUTE" == "00" ]]; then
    /bin/df -h > /tmp/iostat/df.$datestamp.txt
+fi
+
+# capture lsblk output daily at 01:01am
+if [[ "$HOUR" == "01" ]]; then
+   if [[ "$MINUTE" == "01" ]]; then
+      /bin/lsblk > /tmp/iostat/lsblk.$datestamp
+   fi
 fi
 
 
