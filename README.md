@@ -21,7 +21,7 @@ Create a crontab entry similar to the following.  You will notice that the scrip
 ```
 
 # Ongoing Maintenance
-The script automatically deletes files older than 7 days, so this is intended as a rolling reference point to help a sysadmin troubleshoot performance issues.  
+The script automatically deletes files older than 30 days, so this is intended as a rolling reference point to help a sysadmin troubleshoot performance issues.  
 This is not intended to be a long-term performance monitoring / metrics collection tool.
 
 # Output
