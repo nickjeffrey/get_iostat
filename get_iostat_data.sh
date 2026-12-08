@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 
 # CHANGE LOG
 # -----------
@@ -10,6 +10,7 @@
 # 2026-02-18    njeffrey        convert iostat disk data to CSV format for easy graphing and visualization
 # 2026-02-18    njeffrey        add "top" and "ps -ef" output
 # 2026-06-29    njeffrey        add lsblk output
+# 2026-12-07    njeffrey        change #!/bin/sh to #!/bin/bash because Ubuntu symlinks /bin/sh to /bin/fish which does not understand [[ ]] 
 
 
 # USAGE
@@ -19,14 +20,15 @@
 
 # OUTSTANDING TASKS
 # ------------------
-# /bin/sh is symlinked to /bin/fish on ubuntu, if statements may not work, test on ubuntu, or change to /bin/bash
+# Some Linux distros delete the contents of /tmp/* at every reboot, so this data may disappear, consider moving to /root/ or /var/log/iostat/ or similar
 
 
 # NOTES
 # -----
 # This script captures iostat data for performance troubleshooting
-# Old files are automatically deleted after 14 days
+# Old files are automatically deleted after 30 days
 # This script has GNU-isms like "df -h" and "sed -i", so will likely not work on BSD, AIX, etc.
+# Tested on RHEL10, Ubuntu 24, expected to work on most common Linux distros using GNU coreutils
 
 
 # declare variables
@@ -39,31 +41,55 @@ MINUTE=`date +%M`
 
 
 # confirm required files exist
-test -f /usr/bin/nmon   || echo ERROR: Cannot find /usr/bin/nmon.   Please install with yum install nmon
-test -f /usr/bin/iostat || echo ERROR: Cannot find /usr/bin/iostat. Please install with yum install sysstat
-test -f /usr/bin/vmstat || echo ERROR: Cannot find /usr/bin/vmstat. Please install with yum install procps-ng
-test -f /usr/bin/top    || echo ERROR: Cannot find /usr/bin/top.    Please install with yum install procps-ng
-test -f /usr/bin/ps     || echo ERROR: Cannot find /usr/bin/ps.     Please install with appropriate commands for your distro.
+if [ ! -f "/usr/bin/iostat" ]; then
+   echo ERROR: Cannot find /usr/bin/iostat , Please install sysstat package.
+   exit 1
+fi
+if [ ! -f "/usr/bin/vmstat" ]; then
+   echo ERROR: Cannot find /usr/bin/vmstat , Please install procps-ng package.
+   exit 1
+fi
+if [ ! -f "/usr/bin/top" ]; then
+   echo ERROR: Cannot find /usr/bin/top , Please install procps-ng package.
+   exit 1
+fi
+if [ ! -f "/usr/bin/ps"  ]; then
+   echo ERROR: Cannot find /usr/bin/ps , Please install with appropriate commands for your distro. 
+   exit 1
+fi
+if [ ! -f "/bin/mktemp"  ]; then
+   echo ERROR: Cannot find /bin/mktemp , Please install with appropriate commands for your distro. 
+   exit 1
+fi
+if [ ! -f "/usr/bin/nmon" ]; then
+   # nmon is not part of default install, make this a non-fatal error
+   echo WARNING: Cannot find /usr/bin/nmon , Please install nmon package.
+   sleep 4
+fi
 
 
 # confirm target folder exists
 test -d /tmp/iostat || mkdir -p /tmp/iostat
-test -d /tmp/iostat || echo ERROR: could not create directory /tmp/iostat
-test -d /tmp/iostat || exit
+if [ ! -d "/tmp/iostat" ]; then
+   echo ERROR: could not create directory /tmp/iostat
+   exit 1
+fi
 
 
-# delete files older than 7 days to avoid filling up the filesystem
+# delete files older than 30 days to avoid filling up the filesystem
+# Note that this uses the GNU bash -delete parameter, so not portable to AIX or BSD
 echo Deleting old files from /tmp/iostat/
-find /tmp/iostat -type f -mtime +7   -name 'iostat.cpu.[0-9]*.txt'    -execdir rm -- '{}' \;
-find /tmp/iostat -type f -mtime +7   -name 'iostat.disk.[0-9]*.txt'   -execdir rm -- '{}' \;
-find /tmp/iostat -type f -mtime +7   -name 'vmstat.[0-9]*.txt'        -execdir rm -- '{}' \;
-find /tmp/iostat -type f -mtime +7   -name 'nmon.*.csv'               -execdir rm -- '{}' \;
-find /tmp/iostat -type f -mtime +7   -name 'df.[0-9]*.txt'            -execdir rm -- '{}' \;
-find /tmp/iostat -type f -mtime +7   -name 'top.[0-9]*.txt'           -execdir rm -- '{}' \;
-find /tmp/iostat -type f -mtime +7   -name 'ps.[0-9]*.txt'            -execdir rm -- '{}' \;
-find /tmp/iostat -type f -mtime +365 -name 'iostat.cpu.summary*.csv'  -execdir rm -- '{}' \;  #keep monthly summary files for a year
-find /tmp/iostat -type f -mtime +365 -name 'iostat.disk.summary*.csv' -execdir rm -- '{}' \;  #keep monthly summary files for a year
-find /tmp/iostat -type f -mtime +30 -name 'lsblk.*'                   -execdir rm -- '{}' \;  #only captures once daily, so keep for 30 days
+find /tmp/iostat -type f -mtime +30   -name 'iostat.cpu.[0-9]*.txt'    -delete
+find /tmp/iostat -type f -mtime +30   -name 'iostat.disk.[0-9]*.txt'   -delete
+find /tmp/iostat -type f -mtime +30   -name 'vmstat.[0-9]*.txt'        -delete
+find /tmp/iostat -type f -mtime +30   -name 'nmon.*.csv'               -delete
+find /tmp/iostat -type f -mtime +30   -name 'df.[0-9]*.txt'            -delete
+find /tmp/iostat -type f -mtime +30   -name 'top.[0-9]*.txt'           -delete
+find /tmp/iostat -type f -mtime +30   -name 'ps.[0-9]*.txt'            -delete
+find /tmp/iostat -type f -mtime +90   -name 'lsblk.*'                  -delete  #only captures once daily, so keep for 90 days
+find /tmp/iostat -type f -mtime +365  -name 'iostat.cpu.summary*.csv'  -delete  #keep monthly summary CSV files for a year
+find /tmp/iostat -type f -mtime +365  -name 'iostat.disk.summary*.csv' -delete  #keep monthly summary CSV files for a year
+find /tmp/iostat -type f -mtime +365  -name 'iostat.cpu.stacked*.png'  -delete  #keep monthly summary PNG graphs for a year
 
 
 
@@ -77,23 +103,23 @@ echo Capturing iostat metrics
 
 # capture vmstat data, because the DBA team wants to see vmstat output, even though it gives the same CPU usage info as iostat
 # only capture once every 10 minutes to save disk space
-echo $MINUTE | grep -E "00|10|20|30|40|50" && echo Capturing vmstat metrics && /usr/bin/vmstat 1 10 >/tmp/iostat/vmstat.$datestamp.txt
+echo $MINUTE | grep -q -E "00|10|20|30|40|50" && echo Capturing vmstat metrics && /usr/bin/vmstat 1 10 >/tmp/iostat/vmstat.$datestamp.txt
 
 
 # capture top data to find any big CPU or RAM users
 # only capture once every 10 minutes to save disk space
-echo $MINUTE | grep -E "00|10|20|30|40|50" && echo Capturing top metrics && /usr/bin/top -b -n 1 >/tmp/iostat/top.$datestamp.txt
+echo $MINUTE | grep -q -E "00|10|20|30|40|50" && echo Capturing top metrics && /usr/bin/top -b -n 1 >/tmp/iostat/top.$datestamp.txt
 
 
 # capture ps output to show running processes
 # only capture once every 10 minutes to save disk space
-echo $MINUTE | grep -E "00|10|20|30|40|50" && echo Capturing ps metrics && /usr/bin/ps -ef  >/tmp/iostat/ps.$datestamp.txt
+echo $MINUTE | grep -q -E "00|10|20|30|40|50" && echo Capturing ps metrics && /usr/bin/ps -ef  >/tmp/iostat/ps.$datestamp.txt
 
 
 # capture nmon data, because it shows the utilization of each processor core
 # the nmon data is quote verbose, so consumes a lot of space, so only capture once every 10 minutes
 echo Capturing nmon metrics
-echo $MINUTE | grep -E "01|11|21|31|41|51" && test -f /usr/bin/nmon && /usr/bin/nmon -F /tmp/iostat/nmon.$datestamp.csv -s 1 -c 10
+echo $MINUTE | grep -q -E "01|11|21|31|41|51" && test -x /usr/bin/nmon && /usr/bin/nmon -F /tmp/iostat/nmon.$datestamp.csv -s 1 -c 10
 
 
 # capture filesystem usage hourly
@@ -109,7 +135,7 @@ if [[ "$HOUR" == "01" ]]; then
 fi
 
 
-# hourly task, convert iostat CPU data to CSV format
+# hourly task, convert iostat CPU data to CSV format to make it easy to import to a spreadsheet for further analysis
 if [[ "$MINUTE" == "59" ]]; then
    echo Converting iostat CPU output to CSV
    set -euo pipefail
@@ -156,7 +182,7 @@ if [[ "$MINUTE" == "59" ]]; then
    # After  this conversion process runs, the CSV file will look like this: 2026-10-20T22:24:09,4.00,0.00,5.00,0.00,0.00,91.00
    #
    file=$OUT_CSV
-   tmpfile="$(mktemp)"
+   tmpfile="$(/bin/mktemp)"
    {
       IFS= read -r header
       echo "$header"
@@ -176,55 +202,57 @@ if [[ "$MINUTE" == "59" ]]; then
       #
       GNUPLOT_SCRIPT=/tmp/iostat/iostat.cpu.gnuplot
       test -f $GNUPLOT_SCRIPT && rm -f $GNUPLOT_SCRIPT 
-      test -f $GNUPLOT_SCRIPT && echo ERROR: could not delete old version of $GNUPLOT_SCRIPT 
+      test -f $GNUPLOT_SCRIPT && echo ERROR: could not delete old version of $GNUPLOT_SCRIPT && sleep 5
       #
-      echo 'set terminal pngcairo size 1400,650'					>> $GNUPLOT_SCRIPT 
-      echo "set output \"/tmp/iostat/iostat.cpu.stacked.$YEAR-$MONTH.png\""		>> $GNUPLOT_SCRIPT 	#output filename includes $YEAR-$MONTH timestamp 
-      echo ' '	                                                                        >> $GNUPLOT_SCRIPT
-      echo 'set datafile separator ","'							>> $GNUPLOT_SCRIPT 
-      echo 'set xdata time'								>> $GNUPLOT_SCRIPT 
-      echo 'set timefmt "%Y-%m-%dT%H:%M:%S"'						>> $GNUPLOT_SCRIPT 
-      echo '#set format x "%H:%M:%S"'							>> $GNUPLOT_SCRIPT 
-      echo 'set format x "%Y-%m-%d %H:%M"'						>> $GNUPLOT_SCRIPT 
-      echo 'set xtics rotate by 90 right'						>> $GNUPLOT_SCRIPT 
-      echo '# reduce clutter if many points'						>> $GNUPLOT_SCRIPT 
-      echo 'set xtics nomirror'								>> $GNUPLOT_SCRIPT 
-      echo 'set xtics out'								>> $GNUPLOT_SCRIPT 
-      echo 'set xtics rotate by 90 right'						>> $GNUPLOT_SCRIPT 
-      echo '# prevent x axis labels from overlapping by reducing tick frequency'	>> $GNUPLOT_SCRIPT 
-      echo '#set xtics auto'								>> $GNUPLOT_SCRIPT 
-      echo '#set xtics rotate by 90 right'						>> $GNUPLOT_SCRIPT 
-      echo '#set xtics 60   # one label every 60 seconds (time axis)'			>> $GNUPLOT_SCRIPT 
-      echo ' '	                                                                        >> $GNUPLOT_SCRIPT
-      echo 'set xlabel "Time"'								>> $GNUPLOT_SCRIPT
-      echo 'set ylabel "CPU %"'								>> $GNUPLOT_SCRIPT
-      echo 'set title "CPU Utilization (stacked)"'					>> $GNUPLOT_SCRIPT
-      echo 'set yrange [0:100]'								>> $GNUPLOT_SCRIPT
-      echo ' '	                                                                        >> $GNUPLOT_SCRIPT
-      echo 'set key outside'								>> $GNUPLOT_SCRIPT
-      echo 'set style fill solid 1.0 border -1'						>> $GNUPLOT_SCRIPT
-      echo ' '	                                                                        >> $GNUPLOT_SCRIPT
-      echo '# Styles'									>> $GNUPLOT_SCRIPT
-      echo 'set style line 1 lc rgb "#4C72B0" lw 1   # user (blue)'			>> $GNUPLOT_SCRIPT
-      echo 'set style line 2 lc rgb "#ADD8E6" lw 1   # nice (lightblue)'		>> $GNUPLOT_SCRIPT
-      echo 'set style line 3 lc rgb "#800080" lw 1   # system (purple)'			>> $GNUPLOT_SCRIPT
-      echo 'set style line 4 lc rgb "#FF0000" lw 1   # iowait (red)'			>> $GNUPLOT_SCRIPT
-      echo 'set style line 5 lc rgb "#A52A2A" lw 1   # steal (brown)'			>> $GNUPLOT_SCRIPT
-      echo 'set style line 6 lc rgb "#90EE90" lw 1   # idle (lightgreen)'		>> $GNUPLOT_SCRIPT
-      echo ' '	                                                                        >> $GNUPLOT_SCRIPT
-      echo 'plot \'									>> $GNUPLOT_SCRIPT
-      echo "  \"$OUT_CSV\" using 1:2 with filledcurves x1 ls 1 notitle, \\"		>> $GNUPLOT_SCRIPT	#input filename is based on a variable, fiddly with escaping " and \
-      echo '  ""      using 1:2 with lines ls 1 title "user", \'			>> $GNUPLOT_SCRIPT
-      echo '  ""      using 1:($2+$3) with filledcurves x1 ls 2 notitle, \'		>> $GNUPLOT_SCRIPT
-      echo '  ""      using 1:($2+$3) with lines ls 2 title "nice", \'			>> $GNUPLOT_SCRIPT
-      echo '  ""      using 1:($2+$3+$4) with filledcurves x1 ls 3 notitle, \'		>> $GNUPLOT_SCRIPT
-      echo '  ""      using 1:($2+$3+$4) with lines ls 3 title "system", \'		>> $GNUPLOT_SCRIPT
-      echo '  ""      using 1:($2+$3+$4+$5) with filledcurves x1 ls 4 notitle, \'	>> $GNUPLOT_SCRIPT
-      echo '  ""      using 1:($2+$3+$4+$5) with lines ls 4 title "iowait", \'		>> $GNUPLOT_SCRIPT
-      echo '  ""      using 1:($2+$3+$4+$5+$6) with filledcurves x1 ls 5 notitle, \'	>> $GNUPLOT_SCRIPT
-      echo '  ""      using 1:($2+$3+$4+$5+$6) with lines ls 5 title "steal", \'	>> $GNUPLOT_SCRIPT
-      echo '  ""      using 1:($2+$3+$4+$5+$6+$7) with filledcurves x1 ls 6 notitle, \'	>> $GNUPLOT_SCRIPT
-      echo '  ""      using 1:($2+$3+$4+$5+$6+$7) with lines ls 6 title "idle"'		>> $GNUPLOT_SCRIPT
+      echo 'set terminal pngcairo size 1400,650'								>> $GNUPLOT_SCRIPT 
+      echo "set output \"/tmp/iostat/iostat.cpu.stacked.$YEAR-$MONTH.png\""					>> $GNUPLOT_SCRIPT 	#output filename includes $YEAR-$MONTH timestamp 
+      echo ' '	                                                                       				>> $GNUPLOT_SCRIPT
+      echo 'set datafile separator ","'										>> $GNUPLOT_SCRIPT 
+      echo 'set datafile columnheaders'										>> $GNUPLOT_SCRIPT 
+      echo ' '	                                       			                                 	>> $GNUPLOT_SCRIPT
+      echo '# x-axis configuration'										>> $GNUPLOT_SCRIPT
+      echo '# --------------------'										>> $GNUPLOT_SCRIPT
+      echo 'set xdata time'											>> $GNUPLOT_SCRIPT 
+      echo 'set timefmt "%Y-%m-%dT%H:%M:%S"'									>> $GNUPLOT_SCRIPT      #this is the format of the timestamps in the CSV file
+      echo '#set format x "%H:%M:%S"'										>> $GNUPLOT_SCRIPT 
+      echo 'set format x "%Y-%m-%d %H:%M"'									>> $GNUPLOT_SCRIPT      #format that timestamps will display in the graph
+      echo 'set xtics rotate by 90 right'									>> $GNUPLOT_SCRIPT      #rotate the x-axis timestamp labels so they are vertical on the graph
+      echo '# reduce clutter if many points'									>> $GNUPLOT_SCRIPT 
+      echo 'set xtics nomirror'											>> $GNUPLOT_SCRIPT 
+      echo 'set xtics out'											>> $GNUPLOT_SCRIPT 
+      echo '# prevent x axis labels from overlapping by reducing tick frequency'				>> $GNUPLOT_SCRIPT 
+      echo '#set xtics auto'											>> $GNUPLOT_SCRIPT 
+      echo '#set xtics 60   # one label every 60 seconds (time axis)'						>> $GNUPLOT_SCRIPT 
+      echo ' '	                                                                       			 	>> $GNUPLOT_SCRIPT
+      echo '# Graph configuration'										>> $GNUPLOT_SCRIPT
+      echo '# -------------------'										>> $GNUPLOT_SCRIPT
+      echo 'set xlabel "Time"'											>> $GNUPLOT_SCRIPT
+      echo 'set ylabel "CPU %"'											>> $GNUPLOT_SCRIPT
+      echo 'set title "CPU Utilization (stacked)"'								>> $GNUPLOT_SCRIPT
+      echo 'set yrange [0:100]'											>> $GNUPLOT_SCRIPT
+      echo ' '	                               			                               			>> $GNUPLOT_SCRIPT
+      echo 'set key outside'											>> $GNUPLOT_SCRIPT
+      echo 'set style fill solid 1.0 border -1'									>> $GNUPLOT_SCRIPT
+      echo ' '	                                       			                                 	>> $GNUPLOT_SCRIPT
+      echo '# Styles'												>> $GNUPLOT_SCRIPT
+      echo '# ------'												>> $GNUPLOT_SCRIPT
+      echo 'set style line 1 lc rgb "#4C72B0" lw 1   # user   (blue)'						>> $GNUPLOT_SCRIPT
+      echo 'set style line 2 lc rgb "#ADD8E6" lw 1   # nice   (lightblue)'					>> $GNUPLOT_SCRIPT
+      echo 'set style line 3 lc rgb "#800080" lw 1   # system (purple)'						>> $GNUPLOT_SCRIPT
+      echo 'set style line 4 lc rgb "#FF0000" lw 1   # iowait (red)'						>> $GNUPLOT_SCRIPT
+      echo 'set style line 5 lc rgb "#A52A2A" lw 1   # steal  (brown)'						>> $GNUPLOT_SCRIPT
+      echo 'set style line 6 lc rgb "#90EE90" lw 1   # idle   (lightgreen)'					>> $GNUPLOT_SCRIPT
+      echo ' '	                                                                       			 	>> $GNUPLOT_SCRIPT
+      echo '# Plot stacked CPU utilization'									>> $GNUPLOT_SCRIPT
+      echo '# ----------------------------'									>> $GNUPLOT_SCRIPT
+      echo 'plot \'												>> $GNUPLOT_SCRIPT
+      echo "  \"$OUT_CSV\"  \\"											>> $GNUPLOT_SCRIPT	#input filename is based on a variable, fiddly with escaping " and \
+      echo '          using 1:(0):2                                with filledcurves ls 1 title "user", \'	>> $GNUPLOT_SCRIPT      #use filledcurves with explicit lower and upper boundaries so the fills do not overlap
+      echo '  ""      using 1:2:($2+$3)                            with filledcurves ls 2 title "nice", \'	>> $GNUPLOT_SCRIPT
+      echo '  ""      using 1:($2+$3):($2+$3+$4)                   with filledcurves ls 3 title "system", \'	>> $GNUPLOT_SCRIPT
+      echo '  ""      using 1:($2+$3+$4):($2+$3+$4+$5)             with filledcurves ls 4 title "iowait", \'	>> $GNUPLOT_SCRIPT
+      echo '  ""      using 1:($2+$3+$4+$5):($2+$3+$4+$5+$6)       with filledcurves ls 5 title "steal", \'	>> $GNUPLOT_SCRIPT
+      echo '  ""      using 1:($2+$3+$4+$5+$6):($2+$3+$4+$5+$6+$7) with filledcurves ls 6 title "idle"'		>> $GNUPLOT_SCRIPT
       #
       echo Creating gnuplot diagram of iostat CPU
       /bin/gnuplot $GNUPLOT_SCRIPT
@@ -234,7 +262,7 @@ fi
 
 
 
-# hourly task, convert iostat disk data to CSV format
+# hourly task, convert iostat disk data to CSV format to make it easy to import to a spreadsheet for further analysis
 #
 if [[ "$MINUTE" == "59" ]]; then
    echo Converting iostat disk output to CSV
@@ -262,7 +290,7 @@ if [[ "$MINUTE" == "59" ]]; then
       #
       # Explanation to awk manipulation:
       # <to be written>
-      # The final outcome after all of the above is a single CSV line similar to: 01/20/2026 10:24:09 AM,4.00,0.00,5.00,0.00,0.00,91.00
+      # The final outcome after all of the above is a single CSV line similar to: 
       # 02/18/2026 03:31:13 PM,dm-0,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00
       # 02/18/2026 03:31:13 PM,dm-1,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00
       # 02/18/2026 03:31:13 PM,sda,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00
@@ -323,7 +351,7 @@ if [[ "$MINUTE" == "59" ]]; then
    # After  this conversion process runs, the CSV file will look like this: 2026-02-18T16:56:12,sda,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00
    #
    file=$OUT_CSV
-   tmpfile="$(mktemp)"
+   tmpfile="$(/bin/mktemp)"
    {
       IFS= read -r header
       echo "$header"
@@ -334,4 +362,7 @@ if [[ "$MINUTE" == "59" ]]; then
       done
    } < "$file" > "$tmpfile" && mv -f "$tmpfile" "$file" 		#write to temporary file then rename back to original file
 fi
+
+
+
 
