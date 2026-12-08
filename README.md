@@ -27,6 +27,7 @@ This is not intended to be a long-term performance monitoring / metrics collecti
 # Output
 Look in /tmp/iostat/
 ```
+ls -l /tmp/iostat/*.txt
 ls -l /tmp/iostat/*.csv
 ls -l /tmp/iostat/*.png
 ```
