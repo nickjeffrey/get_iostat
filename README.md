@@ -31,4 +31,6 @@ ls -l /tmp/iostat/*.csv
 ls -l /tmp/iostat/*.png
 ```
 
+If you have gnuplot installed, the script will automatically generate a stacked graph showing CPU utilization for each month.
+<img src=images/iostat.cpu.stacked.2026-12.png>
 
