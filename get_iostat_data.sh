@@ -185,11 +185,12 @@ test -f "/tmp/iostat/iostat.$datestamp.txt" && rm -f "/tmp/iostat/iostat.$datest
 
 
 # Once per day, visualize the iostat CPU utilization into a graph, rotate graph monthly
-# If gnuplot is available, visualize the data daily at midnight
-# If gnuplot is not installed, this entire section will be skipped.
+# We run this daily at 23:59, because if we run at 00:00, it might rollover to a new month
+# If  is available, visualize the data daily at midnight
+# If  is not installed, this entire section will be skipped.
 # This will make a graphic image available at /tmp/iostat/iostat.cpu.stacked.$YEAR-$MONTH.png
 #
-if [[ "$HOUR" == "00" && "$MINUTE" == "00" && -x "/bin/gnuplot" ]]; then
+if [[ "$HOUR" == "23" && "$MINUTE" == "59" && -x "/bin/gnuplot" ]]; then
    #
    # creating gnuplot script
    #
